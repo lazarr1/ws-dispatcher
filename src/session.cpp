@@ -103,7 +103,9 @@ void Session::do_write() {
     {
         std::lock_guard lock(this->dequeMutex_);
         isEmpty = this->messageQueue_.empty();
-        buffer = net::buffer(messageQueue_.front());
+        if (!isEmpty) {
+            buffer = net::buffer(messageQueue_.front());
+        }
     }
 
     if (isEmpty){
@@ -121,7 +123,13 @@ void Session::do_write() {
         }
 
         self->writeInProgress_ = false;
-        if (!self->messageQueue_.empty()) {
+
+        bool hasMore;
+        {
+            std::lock_guard lock(self->dequeMutex_);
+            hasMore = !self->messageQueue_.empty();
+        }
+        if (hasMore) {
             self->do_write();
         }
     });
