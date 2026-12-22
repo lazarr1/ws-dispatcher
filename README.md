@@ -51,7 +51,6 @@ Key use cases:
    
    Add to your CMakeLists.txt:
    ```cmake
-   find_package(Boost 1.80 REQUIRED COMPONENTS system)
    add_subdirectory(ws-dispatcher)
 
    # Link to your target
@@ -71,24 +70,19 @@ cmake --build build
 
 ### Core Components
 
-**Server** (`server.hpp`/`server.cpp`)
-- Manages the main TCP acceptor
+**Dispatcher** (`wsdispatcher/dispatcher.hpp`)
 - Binds to a specified endpoint
-- Creates new sessions for incoming connections
-
-**Dispatcher** (`dispatcher.hpp`/`dispatcher.cpp`)
 - Accepts incoming TCP connections
-- Manages WebSocket handshakes
-- Coordinates session lifecycle
+- Creates a session for each connection
 - Runs the main I/O context event loop
 
-**Session** (`session.hpp`/`session.cpp`)
-- Handles individual WebSocket connections
+**Session** (`wsdispatcher/session.hpp`/`session.cpp`)
+- Handles individual WebSocket connections, including the handshake
 - Manages message reading and writing
 - Routes messages to service handlers
-- Thread-safe message queuing
+- Queues replies and delivers them in order
 
-**Service Handler** (`service_handler.hpp`)
+**Service Handler** (`wsdispatcher/service_handler.hpp`)
 - Abstract interface for custom business logic
 - Receives incoming messages
 - Returns responses and session control actions
@@ -111,7 +105,7 @@ Client ← WebSocket Frame ← Message Queue ← Session
 ### Implement a Custom Service Handler
 
 ```cpp
-#include "service_handler.hpp"
+#include "wsdispatcher/service_handler.hpp"
 
 class MyServiceHandler : public IServiceHandler {
 public:
@@ -135,7 +129,7 @@ public:
 ### Set Up the Server
 
 ```cpp
-#include "dispatcher.hpp"
+#include "wsdispatcher/dispatcher.hpp"
 #include "my_service_handler.hpp"
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -162,8 +156,8 @@ int main() {
 ### Dispatcher
 
 ```cpp
-Dispatcher<T>(net::thread_pool& tp, net::io_context& ioc, tcp::endpoint& endpoint);
-void do_accept();
+Dispatcher<T>(net::thread_pool& tp, net::io_context& ioc, const tcp::endpoint& endpoint);
+void do_accept();  // blocks, running ioc, until ioc is stopped
 ```
 
 Creates a WebSocket server listening on the specified endpoint with the given thread pool for message processing. Template type T must implement the IServiceHandler interface.
@@ -186,7 +180,7 @@ class IServiceHandler {
 };
 ```
 
-Override `onMessage()` to handle incoming WebSocket messages.
+Override `onMessage()` to handle incoming WebSocket messages. It runs on a worker thread, one message at a time per session. If it throws, that session is closed with code 1011 (internal error); other sessions are unaffected.
 
 ### ServiceResult
 
@@ -202,8 +196,8 @@ struct ServiceResult {
 ```cpp
 enum class SessionAction {
     Continue,  // Keep connection open and await next message
-    Close,     // Close the connection gracefully
-    Error      // Close due to error
+    Close,     // Send any queued replies, then close normally (code 1000)
+    Error      // Send any queued replies, then close with code 1011 (internal error)
 };
 ```
 
@@ -212,7 +206,7 @@ enum class SessionAction {
 - **Concurrency**: Handles multiple concurrent WebSocket connections
 - **Message Processing**: Offloaded to thread pool to prevent blocking I/O operations
 - **Memory Safety**: Uses smart pointers and RAII for automatic resource management
-- **Thread Safety**: Message queues protected with mutexes for concurrent access
+- **Thread Safety**: Each session's I/O state is confined to its own strand
 
 ## Building with Custom Options
 
@@ -224,4 +218,14 @@ cmake --build build
 # Release build without examples
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWSDISPATCHER_BUILD_EXAMPLES=OFF
 cmake --build build
+```
+
+## Running the Tests
+
+The tests download GoogleTest, so they are off by default:
+
+```bash
+cmake -S . -B build -DWSDISPATCHER_BUILD_TESTS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```

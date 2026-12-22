@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(Ws-Dispatcher
-    VERSION 0.1.0
+    VERSION 1.0.4
     DESCRIPTION "Asynchronous C++ WebSocket server runtime with thread pool"
     LANGUAGES CXX
 )
@@ -9,8 +9,15 @@ project(Ws-Dispatcher
 # -----------------------
 # Options
 # -----------------------
-# option(WSDISPATCHER_BUILD_EXAMPLES "Build examples" ON)
-# option(WSDISPATCHER_BUILD_TESTS "Build tests" ON)
+# Examples are on by default, except when this project is pulled into another one.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(WSDISPATCHER_IS_TOP_LEVEL ON)
+else()
+    set(WSDISPATCHER_IS_TOP_LEVEL OFF)
+endif()
+
+option(WSDISPATCHER_BUILD_EXAMPLES "Build examples" ${WSDISPATCHER_IS_TOP_LEVEL})
+option(WSDISPATCHER_BUILD_TESTS "Build tests (downloads GoogleTest)" OFF)
 # option(WSDISPATCHER_BUILD_SHARED "Build shared library" OFF)
 
 # -----------------------
@@ -24,13 +31,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # -----------------------
 # Dependencies
 # -----------------------
-find_package(Boost 1.80 REQUIRED COMPONENTS system)
+# Header-only use. Boost.System's compiled stub no longer exists as of Boost 1.89.
+find_package(Boost 1.80 REQUIRED)
+find_package(Threads REQUIRED)
 
 # -----------------------
 # Library target
 # -----------------------
 set(WSDISPATCHER_SOURCES
-    src/server.cpp
     src/session.cpp
 )
 
@@ -76,8 +84,9 @@ target_include_directories(WsDispatcher
 # Link libraries
 # -----------------------
 target_link_libraries(WsDispatcher
-    PRIVATE
-        Boost::system
+    PUBLIC
+        Boost::headers
+        Threads::Threads
 )
 
 # -----------------------
@@ -87,19 +96,19 @@ target_compile_features(WsDispatcher PUBLIC cxx_std_20)
 
 target_compile_options(WsDispatcher
     PRIVATE
-        $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic>
 )
 
 # -----------------------
 # Examples
 # -----------------------
 if(WSDISPATCHER_BUILD_EXAMPLES)
-    add_executable(echo src/server.cpp)
+    add_executable(echo examples/echo_server.cpp)
     target_link_libraries(echo PRIVATE WsDispatcher::WsDispatcher)
 endif()
 
 # -----------------------
-# Tests (placeholder)
+# Tests
 # -----------------------
 if(WSDISPATCHER_BUILD_TESTS)
     enable_testing()
